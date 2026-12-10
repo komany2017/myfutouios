@@ -749,7 +749,26 @@ export async function getWaterTotalForDate(date) {
 }
 
 /**
- * 覆盖写当日喝水合计（有变化时合并为一条“汇总”记录）
+ * 喝水记录里代表「当日合计调整」的伪记录时间值。
+ * 历史版本写的是「汇总」，现在统一写「调整」，读取时两种都认。
+ */
+export const WATER_ADJUST_TIMES = ['汇总', '调整'];
+
+/** 判断一条喝水记录是不是「合计调整」伪记录（没有具体时刻） */
+export function isWaterAdjustRow(row) {
+    const t = String((row && row.time) || '').trim();
+    return WATER_ADJUST_TIMES.includes(t);
+}
+
+/**
+ * 覆盖写当日喝水合计
+ * ------------------------------------------------------------------
+ * 早期实现是「删掉当天全部记录，再写一条汇总」，所以在记录页改一次饮水量
+ * 就会把用户逐条记的明细抹掉。现改为差额法：
+ *   - 明细（有具体时刻的记录）一律保留
+ *   - 目标总量与明细合计的差额，写成一条「调整」记录（timestamp = adjust-<date>）
+ *   - 目标为 0 视为清空当天，明细一并删除（与原行为一致）
+ * 所有读取方都是对 amount 求和，因此总量、图表、统计无需改动。
  */
 export async function setDailyWaterTotal(date, total) {
     const conn = await initSQLite();
@@ -757,18 +776,40 @@ export async function setDailyWaterTotal(date, total) {
     if (!conn) return { success: false, message: '非原生平台或初始化失败' };
 
     try {
-        const current = await getWaterTotalForDate(date);
+        const rows = await getWaterIntakeFromSQLite(date);
+        const detailTotal = rows
+            .filter(r => !isWaterAdjustRow(r))
+            .reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
         const next = Number(total) || 0;
-        if (Math.abs(current - next) < 0.001) return { success: true };
 
-        await conn.run(`DELETE FROM water_intake_records WHERE date = ?`, [date]);
-        if (next > 0) {
-            await conn.run(
-                `INSERT INTO water_intake_records (date, time, amount, type, timestamp)
-                 VALUES (?,?,?,?,?)`,
-                [date, '汇总', next, '汇总', `summary-${date}`]
-            );
+        // 归零 = 清空当天（含明细），保持原有语义
+        if (next <= 0) {
+            await conn.run(`DELETE FROM water_intake_records WHERE date = ?`, [date]);
+            return { success: true };
         }
+
+        // 清理历史遗留的「汇总」行，统一由 adjust-<date> 这一条承载差额
+        const legacyRows = rows.filter(r => isWaterAdjustRow(r) && r.timestamp !== `adjust-${date}`);
+        for (const r of legacyRows) {
+            await deleteWaterIntakeFromSQLite(r.timestamp);
+        }
+
+        const adjust = Math.round((next - detailTotal) * 10) / 10;
+        if (Math.abs(adjust) < 0.001) {
+            await deleteWaterIntakeFromSQLite(`adjust-${date}`);
+            return { success: true };
+        }
+
+        await conn.run(
+            `INSERT INTO water_intake_records (date, time, amount, type, timestamp)
+             VALUES (?,?,?,?,?)
+             ON CONFLICT(timestamp) DO UPDATE SET
+               date = excluded.date,
+               time = excluded.time,
+               amount = excluded.amount,
+               type = excluded.type`,
+            [date, '调整', adjust, '合计调整', `adjust-${date}`]
+        );
         return { success: true };
     } catch (error) {
         console.error(`[${new Date().toISOString()}] SQLite 写入当日喝水合计失败: ${error.message}`);

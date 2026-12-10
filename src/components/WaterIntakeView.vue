@@ -5,36 +5,64 @@
       <h2 class="card-title">喝水记录</h2>
       <div class="form-group">
         <label for="wi-date">选择日期</label>
-        <input type="date" id="wi-date" v-model="selectedDateInput" @change="loadRecords">
+        <div class="date-row">
+          <input type="date" id="wi-date" v-model="selectedDateInput" @change="loadRecords">
+          <div class="date-quicks">
+            <button
+              type="button"
+              class="quick-btn"
+              :class="{ active: selectedDate === todayDate }"
+              @click="pickDay(0)"
+            >今天</button>
+            <button
+              type="button"
+              class="quick-btn"
+              :class="{ active: selectedDate === yesterdayDate }"
+              @click="pickDay(-1)"
+            >昨天</button>
+          </div>
+        </div>
         <p class="date-hint">日界为早 7:00：0:00–6:59 计入前一天，7:00 及之后计入当天</p>
       </div>
     </div>
 
     <!-- 手动输入 -->
     <div class="card">
-      <h2 class="card-title">{{ editingTimestamp ? '修改记录' : '记录喝水' }}</h2>
-      <div class="form-row">
+      <h2 class="card-title">{{ editingTotal ? '修改当日总量' : (editingTimestamp ? '修改记录' : '记录喝水') }}</h2>
+
+      <template v-if="editingTotal">
         <div class="form-group">
-          <label for="wi-time">喝水时间</label>
-          <input type="time" id="wi-time" v-model="form.time">
+          <label for="wi-total">当日总量 (ml)</label>
+          <input id="wi-total" type="number" inputmode="numeric" v-model.number="totalInput" min="0" placeholder="如 1200">
+        </div>
+        <p class="date-hint">只调整合计，已有的逐条明细不会被删除；明细合计与合计的差值会记成一条「合计调整」。</p>
+      </template>
+
+      <template v-else>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="wi-time">喝水时间</label>
+            <input type="time" id="wi-time" v-model="form.time">
+          </div>
+          <div class="form-group">
+            <label for="wi-amount">饮水量 (ml)</label>
+            <input type="number" id="wi-amount" v-model.number="form.amount" min="1" placeholder="如 200">
+          </div>
         </div>
         <div class="form-group">
-          <label for="wi-amount">饮水量 (ml)</label>
-          <input type="number" id="wi-amount" v-model.number="form.amount" min="1" placeholder="如 200">
+          <label for="wi-type">饮水类型</label>
+          <select id="wi-type" v-model="form.type">
+            <option v-for="t in waterTypes" :key="t" :value="t">{{ t }}</option>
+          </select>
         </div>
-      </div>
-      <div class="form-group">
-        <label for="wi-type">饮水类型</label>
-        <select id="wi-type" v-model="form.type">
-          <option v-for="t in waterTypes" :key="t" :value="t">{{ t }}</option>
-        </select>
-      </div>
+      </template>
+
       <div class="form-actions">
-        <button type="button" class="primary-button" :disabled="isSaving" @click="submitForm">
-          <span class="button-icon">{{ isSaving ? '⏳' : (editingTimestamp ? '✏️' : '💾') }}</span>
-          <span>{{ isSaving ? '保存中...' : (editingTimestamp ? '更新' : '记录') }}</span>
+        <button type="button" class="primary-button" :disabled="isSaving" @click="editingTotal ? submitTotal() : submitForm()">
+          <span class="button-icon">{{ isSaving ? '⏳' : (editingTotal || editingTimestamp ? '✏️' : '💾') }}</span>
+          <span>{{ isSaving ? '保存中...' : (editingTotal || editingTimestamp ? '更新' : '记录') }}</span>
         </button>
-        <button v-if="editingTimestamp" type="button" class="cancel-button" :disabled="isSaving" @click="cancelEdit">
+        <button v-if="editingTotal || editingTimestamp" type="button" class="cancel-button" :disabled="isSaving" @click="cancelEdit">
           <span>取消</span>
         </button>
       </div>
@@ -54,6 +82,9 @@
         <span class="stat-label">总饮水量</span>
         <span class="stat-value">{{ totalAmount }} <span class="unit">ml</span></span>
       </div>
+      <p v-if="adjustTotal" class="stat-note">
+        逐条明细合计 {{ detailTotal }} ml · 合计调整 {{ adjustTotal > 0 ? '+' : '' }}{{ adjustTotal }} ml
+      </p>
       <div class="type-breakdown">
         <div class="type-row" v-for="s in typeStats" :key="s.type">
           <span class="type-name">{{ s.type }}</span>
@@ -83,13 +114,18 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(r, idx) in sortedRecords" :key="idx">
-              <td>{{ r.time }}</td>
+            <tr v-for="(r, idx) in sortedRecords" :key="idx" :class="{ 'adjust-row': isAdjust(r) }">
+              <td>
+                <span v-if="isAdjust(r)" class="adjust-tag">合计调整</span>
+                <template v-else>{{ r.time }}</template>
+              </td>
               <td>{{ r.amount }}</td>
-              <td>{{ r.type }}</td>
+              <td>{{ isAdjust(r) ? '—' : r.type }}</td>
               <td class="muted">{{ formatStamp(r.timestamp) }}</td>
               <td class="action-cell">
-                <button type="button" class="action-btn edit-btn" :disabled="isSaving" @click="editRecord(r)">编辑</button>
+                <button type="button" class="action-btn edit-btn" :disabled="isSaving" @click="editRecord(r)">
+                  {{ isAdjust(r) ? '改总量' : '编辑' }}
+                </button>
                 <button type="button" class="action-btn delete-btn" :disabled="isSaving" @click="deleteRecord(r)">删除</button>
               </td>
             </tr>
@@ -105,9 +141,19 @@ import {
   saveWaterIntakeToSQLite,
   deleteWaterIntakeFromSQLite,
   getWaterIntakeFromSQLite,
+  setDailyWaterTotal,
+  isWaterAdjustRow,
   getWaterDate,
   parseRecordDate
 } from '../utils/sqliteDb.js';
+
+function shiftDay(dateStr, days) {
+  const d = parseRecordDate(dateStr);
+  if (!d) return dateStr;
+  d.setDate(d.getDate() + days);
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())}`;
+}
 
 export default {
   name: 'WaterIntakeView',
@@ -125,7 +171,10 @@ export default {
       records: [],
       message: null,
       isSaving: false,
-      editingTimestamp: null
+      editingTimestamp: null,
+      // 「修改当日总量」模式
+      editingTotal: false,
+      totalInput: ''
     };
   },
   computed: {
@@ -141,24 +190,46 @@ export default {
         this.dateAuto = false;
       }
     },
+    todayDate() {
+      return getWaterDate();
+    },
+    yesterdayDate() {
+      return shiftDay(getWaterDate(), -1);
+    },
+    detailRows() {
+      return this.records.filter(r => !isWaterAdjustRow(r));
+    },
+    detailTotal() {
+      return Math.round(this.detailRows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0));
+    },
+    adjustTotal() {
+      return Math.round(this.records
+        .filter(r => isWaterAdjustRow(r))
+        .reduce((sum, r) => sum + (Number(r.amount) || 0), 0));
+    },
     totalAmount() {
-      return this.records.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+      return Math.round(this.records.reduce((sum, r) => sum + (Number(r.amount) || 0), 0));
     },
     typeStats() {
       const map = {};
-      this.records.forEach(r => {
+      this.detailRows.forEach(r => {
         const t = r.type || '其他';
         if (!map[t]) map[t] = { type: t, amount: 0, count: 0 };
         map[t].amount += Number(r.amount) || 0;
         map[t].count += 1;
       });
-      const total = this.totalAmount || 1;
+      const total = this.detailTotal || 1;
       return Object.values(map)
         .map(s => ({ ...s, percent: Math.round((s.amount / total) * 100) }))
         .sort((a, b) => b.amount - a.amount);
     },
     sortedRecords() {
-      return [...this.records].sort((a, b) => String(a.time).localeCompare(String(b.time)));
+      // 「合计调整」固定排在最前，其余按时间排
+      return [...this.records].sort((a, b) => {
+        const aAdjust = isWaterAdjustRow(a) ? '' : '1';
+        const bAdjust = isWaterAdjustRow(b) ? '' : '1';
+        return (aAdjust + String(a.time)).localeCompare(bAdjust + String(b.time));
+      });
     }
   },
   mounted() {
@@ -173,7 +244,7 @@ export default {
   watch: {
     selectedDate() {
       // 切换日期时退出编辑模式
-      if (this.editingTimestamp) {
+      if (this.editingTimestamp || this.editingTotal) {
         this.cancelEdit();
       }
     }
@@ -182,6 +253,16 @@ export default {
     getTodayDate() {
       // 饮水记录以早 7 点为日界，凌晨 0-7 点归属前一天
       return getWaterDate();
+    },
+    /** 是否是「合计调整」伪记录 */
+    isAdjust(record) {
+      return isWaterAdjustRow(record);
+    },
+    /** 今天 / 昨天 快速切换，offset = 0 为今天，-1 为昨天 */
+    pickDay(offset) {
+      this.selectedDate = shiftDay(getWaterDate(), offset);
+      this.dateAuto = offset === 0;
+      this.loadRecords();
     },
     nowTime() {
       const d = new Date();
@@ -272,8 +353,11 @@ export default {
             this.message = { type: 'error', text: `更新失败：${result.message}` };
             return;
           }
-          this.message = { type: 'success', text: `已更新为 ${amount}ml ${this.form.type}` };
+          const updatedText = `已更新为 ${amount}ml ${this.form.type}`;
           this.cancelEdit();
+          await this.loadRecords();
+          this.message = { type: 'success', text: updatedText };
+          return;
         } else {
           // 新增模式：按「早 7:00 日界」确定归属日期
           // 若日期仍在自动跟随状态，先刷新到当前记录日，避免页面跨 7 点后仍记到前一天
@@ -319,26 +403,75 @@ export default {
       }
     },
     editRecord(record) {
+      this.message = null;
+      // 「合计调整」没有具体时刻，改为编辑当日总量
+      if (isWaterAdjustRow(record)) {
+        this.editTotal();
+        return;
+      }
       // 进入编辑模式，填充表单
+      this.editingTotal = false;
       this.editingTimestamp = record.timestamp;
       this.form.time = record.time;
       this.form.amount = record.amount;
       this.form.type = record.type;
-      this.message = null;
       // 滚动到表单区域
       this.$el.querySelector('.card-title').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    },
+    /** 进入「修改当日总量」模式 */
+    editTotal() {
+      this.editingTotal = true;
+      this.editingTimestamp = null;
+      this.totalInput = this.totalAmount;
+      this.message = null;
+      this.$el.querySelector('.card-title').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    },
+    /** 保存当日总量：只补差额，不动逐条明细 */
+    async submitTotal() {
+      this.message = null;
+      const total = Number(this.totalInput);
+      if (!Number.isFinite(total) || total < 0) {
+        this.message = { type: 'error', text: '总量必须是不小于 0 的数字' };
+        return;
+      }
+      this.isSaving = true;
+      try {
+        const result = await setDailyWaterTotal(this.selectedDate, total);
+        if (!result.success) {
+          this.message = { type: 'error', text: `保存失败：${result.message}` };
+          return;
+        }
+        this.cancelEdit();
+        await this.loadRecords();
+        this.message = {
+          type: 'success',
+          text: total > 0
+            ? `已将 ${this.selectedDate.replace(/\//g, '-')} 的总量调整为 ${total}ml，明细已保留`
+            : `已清空 ${this.selectedDate.replace(/\//g, '-')} 的喝水记录`
+        };
+      } catch (e) {
+        console.error(`[${new Date().toISOString()}] 保存当日喝水总量失败: ${e.message}`);
+        this.message = { type: 'error', text: `保存失败：${e.message}` };
+      } finally {
+        this.isSaving = false;
+      }
     },
     cancelEdit() {
       // 退出编辑模式，重置表单
       this.editingTimestamp = null;
+      this.editingTotal = false;
+      this.totalInput = '';
       this.form.amount = '';
       this.form.time = this.nowTime();
       this.form.type = '白开水';
       this.message = null;
     },
     async deleteRecord(record) {
-      // 确认删除
-      if (!confirm(`确定删除 ${record.time} 的 ${record.amount}ml ${record.type} 记录？`)) {
+      const isAdjust = isWaterAdjustRow(record);
+      const label = isAdjust
+        ? `「合计调整」${record.amount}ml`
+        : `${record.time} 的 ${record.amount}ml ${record.type}`;
+      if (!confirm(`确定删除 ${label} 记录？`)) {
         return;
       }
       this.isSaving = true;
@@ -351,11 +484,11 @@ export default {
         }
 
         // 如果正在编辑被删除的记录，取消编辑
-        if (this.editingTimestamp === record.timestamp) {
+        if (this.editingTimestamp === record.timestamp || (isAdjust && this.editingTotal)) {
           this.cancelEdit();
         }
         await this.loadRecords();
-        this.message = { type: 'success', text: `已删除 ${record.time} 的记录` };
+        this.message = { type: 'success', text: isAdjust ? '已删除合计调整记录' : `已删除 ${record.time} 的记录` };
       } catch (e) {
         console.error(`[${new Date().toISOString()}] 删除喝水记录失败: ${e.message}`);
         this.message = { type: 'error', text: `删除失败：${e.message}` };
@@ -383,6 +516,57 @@ export default {
   font-size: 12px;
   color: #8a9099;
   line-height: 1.4;
+}
+
+.date-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.date-row input[type="date"] {
+  flex: 1;
+  min-width: 140px;
+}
+.date-quicks {
+  display: flex;
+  gap: 8px;
+}
+.quick-btn {
+  border: 1.5px solid #dfe6ee;
+  background: #fff;
+  color: #4a5160;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.quick-btn.active {
+  border-color: #2980b9;
+  background: #eaf2f8;
+  color: #2980b9;
+}
+
+.stat-note {
+  margin: -8px 0 16px;
+  font-size: 12px;
+  color: #7f8c8d;
+}
+
+.adjust-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: #eef1f6;
+  color: #5a6472;
+  font-size: 12px;
+  font-weight: 600;
+}
+.adjust-row td {
+  background: #fafbfd;
+  color: #5a6472;
 }
 
 .water-intake-view {
