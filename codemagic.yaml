@@ -27,6 +27,7 @@ workflows:
     max_build_duration: 90
     instance_type: mac_mini_m2
     environment:
+      node: 22
       xcode: latest
       vars:
         XCODE_PROJECT: "App.xcodeproj"
@@ -74,6 +75,7 @@ workflows:
     max_build_duration: 60
     instance_type: mac_mini_m2
     environment:
+      node: 22
       xcode: latest
       vars:
         XCODE_PROJECT: "App.xcodeproj"
@@ -114,6 +116,7 @@ workflows:
     integrations:
       app_store_connect: futou_appstore   # 与 Codemagic 网页中 Developer Portal 集成名一致
     environment:
+      node: 22
       xcode: latest
       ios_signing:
         distribution_type: app_store
