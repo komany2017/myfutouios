@@ -1,0 +1,60 @@
+name: iOS 未签名 IPA
+
+# 手动触发：产出未签名 IPA，下载后用 Sideloadly + 免费 Apple ID 侧载
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: 构建未签名 IPA
+    runs-on: macos-15
+    timeout-minutes: 40
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: 安装依赖（含 patch-package 补丁）
+        run: npm ci
+
+      - name: 构建 Web 产物
+        run: npm run build
+
+      - name: 同步 Web 产物到 iOS 工程
+        run: npx cap sync ios
+
+      - name: 归档真机架构 App（不签名）
+        run: |
+          cd ios/App
+          xcodebuild archive \
+            -project App.xcodeproj \
+            -scheme App \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            -archivePath build/App.xcarchive \
+            -allowProvisioningUpdates NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: 打包成未签名 IPA
+        run: |
+          mkdir -p build/unsigned/Payload
+          cp -R ios/App/build/App.xcarchive/Products/Applications/*.app build/unsigned/Payload/
+          cd build/unsigned
+          zip -qry ../futou-unsigned.ipa Payload
+          ls -lh ../futou-unsigned.ipa
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: futou-unsigned-ipa
+          path: build/futou-unsigned.ipa
+          retention-days: 7
