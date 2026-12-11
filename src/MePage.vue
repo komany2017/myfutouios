@@ -29,6 +29,10 @@
         <span>数据库备份 / 恢复</span>
         <span class="chev">›</span>
       </button>
+      <button type="button" class="row" @click="$router.push('/sync')">
+        <span>云端同步</span>
+        <span class="chev">›</span>
+      </button>
       <button type="button" class="row" @click="$router.push('/water')">
         <span>喝水记录管理</span>
         <span class="chev">›</span>
@@ -73,7 +77,7 @@
     </section>
 
     <p class="disclaimer">
-      本应用仅用于个人记录，不提供诊断或治疗建议，具体治疗方案请遵医嘱。全部数据仅保存在本机，不会上传。
+      本应用仅用于个人记录，不提供诊断或治疗建议，具体治疗方案请遵医嘱。数据默认只保存在本机；开启「云端同步」后，仅在你手动操作时上传到你自己填写的服务器。
     </p>
   </div>
 </template>

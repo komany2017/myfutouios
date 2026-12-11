@@ -1,0 +1,17 @@
+services:
+  sync:
+    build: .
+    container_name: futou-sync
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      PORT: 8787
+      DATA_DIR: /data
+      JWT_SECRET: ${JWT_SECRET:?请先在 .env 里设置 JWT_SECRET}
+      TOKEN_TTL: ${TOKEN_TTL:-30d}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
+      ALLOW_REGISTER: ${ALLOW_REGISTER:-true}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+    volumes:
+      - ./data:/data

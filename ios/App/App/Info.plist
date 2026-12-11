@@ -24,6 +24,18 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- 云端同步：允许访问没有证书的自建服务器（仅限默认的同步服务器地址） -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>140.143.240.202</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+		</dict>
+	</dict>
 	<!-- 允许用户在「文件」App 中看到本应用 Documents 目录里导出的 Excel/备份文件 -->
 	<key>UIFileSharingEnabled</key>
 	<true/>

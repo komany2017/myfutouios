@@ -1,5 +1,10 @@
 {
   "appId": "com.komany.futou",
   "appName": "腹透记录",
-  "webDir": "dist"
+  "webDir": "dist",
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
 }

@@ -8,6 +8,7 @@ import WaterPage from '../WaterPage.vue';
 import LegacyPage from '../App.vue';
 import SqlConsolePage from '../SqlConsolePage.vue';
 import DatabaseBackupPage from '../DatabaseBackupPage.vue';
+import SyncPage from '../SyncPage.vue';
 import PrivacyPage from '../PrivacyPage.vue';
 import AgreementPage from '../AgreementPage.vue';
 
@@ -65,6 +66,12 @@ const routes = [
     component: DatabaseBackupPage,
     name: 'DatabaseBackup',
     meta: { title: '数据库备份' }
+  },
+  {
+    path: '/sync',
+    component: SyncPage,
+    name: 'Sync',
+    meta: { title: '云端同步' }
   },
   {
     path: '/privacy',
